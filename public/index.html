@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>テキスト → Googleカレンダー</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Meiryo', sans-serif;
+      background: #f0f2ff;
+      min-height: 100vh;
+      color: #1e1b4b;
+    }
+
+    header {
+      background: linear-gradient(135deg, #4f46e5, #7c3aed);
+      color: white;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(79,70,229,0.3);
+    }
+    header h1 { font-size: 1.2rem; font-weight: 700; letter-spacing: 0.02em; }
+    header .subtitle { font-size: 0.75rem; opacity: 0.8; margin-top: 2px; }
+
+    .auth-section { display: flex; align-items: center; gap: 12px; }
+    .auth-status {
+      font-size: 0.8rem;
+      background: rgba(255,255,255,0.2);
+      padding: 4px 10px;
+      border-radius: 20px;
+    }
+    .auth-status.connected { background: rgba(16,185,129,0.4); }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 16px;
+      border: none; border-radius: 8px;
+      font-size: 0.875rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s;
+    }
+    .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; filter: none; }
+
+    .btn-google {
+      background: white; color: #374151;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    }
+    .btn-google svg { width: 18px; height: 18px; }
+
+    .btn-logout {
+      background: rgba(255,255,255,0.15); color: white;
+      border: 1px solid rgba(255,255,255,0.3);
+      padding: 6px 12px; font-size: 0.8rem;
+    }
+
+    .btn-primary {
+      background: #4f46e5; color: white;
+      box-shadow: 0 2px 8px rgba(79,70,229,0.4);
+      padding: 10px 20px;
+    }
+    .btn-add {
+      background: #10b981; color: white;
+      box-shadow: 0 2px 6px rgba(16,185,129,0.3);
+      font-size: 0.8rem; padding: 7px 14px;
+    }
+    .btn-add.done {
+      background: #6b7280; cursor: default;
+    }
+    .btn-add.done:hover { filter: none; transform: none; }
+    .btn-skip { background: #e5e7eb; color: #6b7280; font-size: 0.8rem; padding: 7px 14px; }
+    .btn-edit { background: #f3f4f6; color: #374151; font-size: 0.8rem; padding: 7px 14px; }
+
+    main {
+      max-width: 720px;
+      margin: 32px auto;
+      padding: 0 16px 60px;
+    }
+
+    .login-prompt {
+      background: white;
+      border-radius: 16px;
+      padding: 32px;
+      text-align: center;
+      box-shadow: 0 2px 12px rgba(79,70,229,0.1);
+      margin-bottom: 24px;
+    }
+    .login-prompt .icon { font-size: 3rem; margin-bottom: 12px; }
+    .login-prompt h2 { font-size: 1.1rem; margin-bottom: 8px; color: #374151; }
+    .login-prompt p { font-size: 0.85rem; color: #6b7280; margin-bottom: 20px; line-height: 1.6; }
+
+    .input-card {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 2px 12px rgba(79,70,229,0.1);
+      margin-bottom: 24px;
+    }
+    .input-card label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #374151;
+      margin-bottom: 8px;
+    }
+    .input-card textarea {
+      width: 100%;
+      height: 160px;
+      border: 2px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.9rem;
+      font-family: inherit;
+      resize: vertical;
+      transition: border-color 0.15s;
+      line-height: 1.6;
+      color: #1f2937;
+    }
+    .input-card textarea:focus {
+      outline: none;
+      border-color: #4f46e5;
+      box-shadow: 0 0 0 3px rgba(79,70,229,0.1);
+    }
+    .input-card textarea::placeholder { color: #9ca3af; }
+
+    .parse-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 12px;
+    }
+    .hint { font-size: 0.75rem; color: #9ca3af; }
+
+    .spinner {
+      display: inline-block;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .results-header {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #6b7280;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+
+    .event-card {
+      background: white;
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 10px rgba(79,70,229,0.08);
+      border-left: 4px solid #4f46e5;
+      transition: box-shadow 0.15s;
+    }
+    .event-card.skipped {
+      opacity: 0.45;
+      border-left-color: #d1d5db;
+    }
+    .event-card.added {
+      border-left-color: #10b981;
+    }
+
+    .event-view { display: block; }
+    .event-edit { display: none; }
+    .event-card.editing .event-view { display: none; }
+    .event-card.editing .event-edit { display: block; }
+
+    .event-title {
+      font-size: 1rem;
+      font-weight: 700;
+      color: #1e1b4b;
+      margin-bottom: 8px;
+    }
+    .event-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .event-meta span {
+      font-size: 0.8rem;
+      background: #f3f4f6;
+      padding: 3px 10px;
+      border-radius: 20px;
+      color: #4b5563;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .event-description {
+      font-size: 0.8rem;
+      color: #6b7280;
+      margin-bottom: 12px;
+      padding: 8px 10px;
+      background: #f9fafb;
+      border-radius: 6px;
+      line-height: 1.5;
+    }
+
+    .event-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .event-link {
+      font-size: 0.8rem;
+      color: #4f46e5;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 8px;
+    }
+    .event-link:hover { text-decoration: underline; }
+
+    /* Edit form */
+    .edit-form { display: flex; flex-direction: column; gap: 10px; }
+    .form-row { display: flex; flex-direction: column; gap: 4px; }
+    .form-row label { font-size: 0.75rem; font-weight: 600; color: #6b7280; }
+    .form-row input, .form-row textarea {
+      border: 1.5px solid #e5e7eb;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 0.85rem;
+      font-family: inherit;
+      color: #1f2937;
+      transition: border-color 0.15s;
+    }
+    .form-row input:focus, .form-row textarea:focus {
+      outline: none;
+      border-color: #4f46e5;
+    }
+    .form-row textarea { resize: vertical; height: 70px; }
+    .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .edit-actions { display: flex; gap: 8px; margin-top: 4px; }
+    .btn-save { background: #4f46e5; color: white; font-size: 0.8rem; padding: 7px 14px; }
+    .btn-cancel-edit { background: #f3f4f6; color: #374151; font-size: 0.8rem; padding: 7px 14px; }
+
+    .alert {
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 0.875rem;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .alert-error { background: #fef2f2; color: #dc2626; border: 1px solid #fecaca; }
+    .alert-info  { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: #9ca3af;
+      font-size: 0.9rem;
+    }
+    .empty-state .icon { font-size: 2.5rem; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>📅 テキスト → Googleカレンダー</h1>
+    <div class="subtitle">予定が書かれた文章を貼り付けて自動登録</div>
+  </div>
+  <div class="auth-section" id="authSection">
+    <!-- JS で描画 -->
+  </div>
+</header>
+
+<main>
+  <div id="loginPrompt" class="login-prompt" style="display:none">
+    <div class="icon">🔐</div>
+    <h2>Googleアカウントでログイン</h2>
+    <p>Googleカレンダーに予定を追加するには、Googleアカウントへのアクセス許可が必要です。<br>カレンダーへの書き込み権限のみ使用します。</p>
+    <a href="/auth/google" class="btn btn-google">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+      </svg>
+      Googleでログイン
+    </a>
+  </div>
+
+  <div class="input-card">
+    <label for="scheduleText">📝 予定テキストを貼り付け</label>
+    <textarea
+      id="scheduleText"
+      placeholder="例:&#10;明日の午後3時から田中さんとのミーティングがあります。場所は会議室A。&#10;&#10;来週月曜 10:00〜11:30 プロジェクト進捗報告&#10;5/28 18:00 チームランチ（渋谷のイタリアン）"
+    ></textarea>
+    <div class="parse-row">
+      <span class="hint">複数の予定が含まれていても自動で分割します</span>
+      <button class="btn btn-primary" id="parseBtn" onclick="parseText()">
+        解析する
+      </button>
+    </div>
+  </div>
+
+  <div id="alertBox"></div>
+  <div id="resultsSection" style="display:none">
+    <div class="results-header" id="resultsHeader"></div>
+    <div id="eventsList"></div>
+  </div>
+</main>
+
+<script>
+  let isAuthenticated = false;
+  let parsedEvents = [];
+
+  // ── 起動時 ──────────────────────────────────────────────────────────────────
+  async function init() {
+    try {
+      const res = await fetch('/api/status');
+      const data = await res.json();
+      isAuthenticated = data.authenticated;
+    } catch {
+      isAuthenticated = false;
+    }
+    renderAuthSection();
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('error') === 'auth_failed') {
+      showAlert('Googleログインに失敗しました。再度お試しください。', 'error');
+      history.replaceState({}, '', '/');
+    }
+  }
+
+  function renderAuthSection() {
+    const el = document.getElementById('authSection');
+    if (isAuthenticated) {
+      el.innerHTML = `
+        <span class="auth-status connected">✓ Google 連携済み</span>
+        <button class="btn btn-logout" onclick="logout()">ログアウト</button>
+      `;
+      document.getElementById('loginPrompt').style.display = 'none';
+    } else {
+      el.innerHTML = `
+        <span class="auth-status">未ログイン</span>
+        <a href="/auth/google" class="btn btn-google" style="text-decoration:none">
+          <svg width="16" height="16" viewBox="0 0 24 24">
+            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+          </svg>
+          Googleでログイン
+        </a>
+      `;
+      document.getElementById('loginPrompt').style.display = 'block';
+    }
+  }
+
+  async function logout() {
+    await fetch('/auth/logout', { method: 'POST' });
+    isAuthenticated = false;
+    renderAuthSection();
+    clearResults();
+  }
+
+  // ── 解析 ──────────────────────────────────────────────────────────────────
+  async function parseText() {
+    const text = document.getElementById('scheduleText').value.trim();
+    if (!text) { showAlert('テキストを入力してください', 'error'); return; }
+
+    clearResults();
+    clearAlert();
+    const btn = document.getElementById('parseBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> 解析中...';
+
+    try {
+      const res = await fetch('/api/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || '解析エラー');
+
+      parsedEvents = data.events.map((e, i) => ({ ...e, _id: i, _state: 'pending' }));
+      renderResults();
+    } catch (err) {
+      showAlert(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '解析する';
+    }
+  }
+
+  // ── 表示 ──────────────────────────────────────────────────────────────────
+  function renderResults() {
+    const section = document.getElementById('resultsSection');
+    const list = document.getElementById('eventsList');
+    const header = document.getElementById('resultsHeader');
+
+    if (parsedEvents.length === 0) {
+      section.style.display = 'block';
+      list.innerHTML = `
+        <div class="empty-state">
+          <div class="icon">🔍</div>
+          予定が見つかりませんでした。<br>別のテキストをお試しください。
+        </div>`;
+      header.textContent = '';
+      return;
+    }
+
+    section.style.display = 'block';
+    header.textContent = `${parsedEvents.length} 件の予定が見つかりました`;
+    list.innerHTML = parsedEvents.map(e => buildCard(e)).join('');
+  }
+
+  function buildCard(e) {
+    const start = parseISO(e.startTime);
+    const end   = parseISO(e.endTime);
+    const dateStr  = start ? formatDate(start) : e.startTime;
+    const timeStr  = start && end ? `${formatTime(start)} 〜 ${formatTime(end)}` : '';
+
+    const isAdded   = e._state === 'added';
+    const isSkipped = e._state === 'skipped';
+    const cardClass = isAdded ? 'added' : isSkipped ? 'skipped' : '';
+
+    const addBtnLabel = isAdded ? '✓ 追加済み' : '＋ カレンダーに追加';
+    const addBtnClass = isAdded ? 'btn-add done' : 'btn-add';
+
+    return `
+    <div class="event-card ${cardClass}" id="card-${e._id}">
+      <div class="event-view">
+        <div class="event-title">${esc(e.summary)}</div>
+        <div class="event-meta">
+          ${dateStr ? `<span>📅 ${esc(dateStr)}</span>` : ''}
+          ${timeStr ? `<span>🕐 ${esc(timeStr)}</span>` : ''}
+          ${e.location ? `<span>📍 ${esc(e.location)}</span>` : ''}
+        </div>
+        ${e.description ? `<div class="event-description">${esc(e.description)}</div>` : ''}
+        <div class="event-actions">
+          <button class="btn ${addBtnClass}" ${isAdded ? 'disabled' : ''} onclick="addEvent(${e._id})">
+            ${addBtnLabel}
+          </button>
+          ${!isAdded && !isSkipped ? `
+            <button class="btn btn-edit" onclick="startEdit(${e._id})">編集</button>
+            <button class="btn btn-skip" onclick="skipEvent(${e._id})">スキップ</button>
+          ` : ''}
+        </div>
+        ${isAdded && e._link ? `<a href="${e._link}" target="_blank" class="event-link">↗ Googleカレンダーで確認</a>` : ''}
+      </div>
+
+      <div class="event-edit">
+        <div class="edit-form">
+          <div class="form-row">
+            <label>タイトル *</label>
+            <input type="text" id="edit-summary-${e._id}" value="${esc(e.summary)}">
+          </div>
+          <div class="form-two">
+            <div class="form-row">
+              <label>開始日時 *</label>
+              <input type="datetime-local" id="edit-start-${e._id}" value="${toLocalInput(e.startTime)}">
+            </div>
+            <div class="form-row">
+              <label>終了日時 *</label>
+              <input type="datetime-local" id="edit-end-${e._id}" value="${toLocalInput(e.endTime)}">
+            </div>
+          </div>
+          <div class="form-row">
+            <label>場所</label>
+            <input type="text" id="edit-location-${e._id}" value="${esc(e.location || '')}">
+          </div>
+          <div class="form-row">
+            <label>メモ</label>
+            <textarea id="edit-desc-${e._id}">${esc(e.description || '')}</textarea>
+          </div>
+          <div class="edit-actions">
+            <button class="btn btn-save" onclick="saveEdit(${e._id})">保存</button>
+            <button class="btn btn-cancel-edit" onclick="cancelEdit(${e._id})">キャンセル</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // ── アクション ───────────────────────────────────────────────────────────
+  async function addEvent(id) {
+    if (!isAuthenticated) {
+      showAlert('Googleカレンダーに追加するにはログインが必要です。', 'info');
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    const e = parsedEvents[id];
+    const btn = document.querySelector(`#card-${id} .btn-add`);
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner" style="border-color:rgba(255,255,255,.4);border-top-color:white"></span> 追加中...';
+    }
+
+    try {
+      const res = await fetch('/api/events', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: e })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || '追加エラー');
+
+      parsedEvents[id]._state = 'added';
+      parsedEvents[id]._link  = data.link;
+      updateCard(id);
+    } catch (err) {
+      showAlert(`追加エラー: ${err.message}`, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = '＋ カレンダーに追加'; }
+    }
+  }
+
+  function skipEvent(id) {
+    parsedEvents[id]._state = 'skipped';
+    updateCard(id);
+  }
+
+  function startEdit(id) {
+    document.getElementById(`card-${id}`).classList.add('editing');
+  }
+
+  function cancelEdit(id) {
+    document.getElementById(`card-${id}`).classList.remove('editing');
+  }
+
+  function saveEdit(id) {
+    const e = parsedEvents[id];
+    e.summary     = document.getElementById(`edit-summary-${id}`).value.trim();
+    e.startTime   = fromLocalInput(document.getElementById(`edit-start-${id}`).value);
+    e.endTime     = fromLocalInput(document.getElementById(`edit-end-${id}`).value);
+    e.location    = document.getElementById(`edit-location-${id}`).value.trim();
+    e.description = document.getElementById(`edit-desc-${id}`).value.trim();
+
+    if (!e.summary || !e.startTime || !e.endTime) {
+      showAlert('タイトル・開始日時・終了日時は必須です', 'error');
+      return;
+    }
+    document.getElementById(`card-${id}`).classList.remove('editing');
+    updateCard(id);
+  }
+
+  function updateCard(id) {
+    const card = document.getElementById(`card-${id}`);
+    if (card) card.outerHTML = buildCard(parsedEvents[id]);
+  }
+
+  // ── ユーティリティ ────────────────────────────────────────────────────────
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function parseISO(str) {
+    try { const d = new Date(str); return isNaN(d) ? null : d; } catch { return null; }
+  }
+
+  function formatDate(d) {
+    return d.toLocaleDateString('ja-JP', {
+      timeZone: 'Asia/Tokyo',
+      year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'
+    });
+  }
+
+  function formatTime(d) {
+    return d.toLocaleTimeString('ja-JP', {
+      timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  // ISO → datetime-local input value (YYYY-MM-DDTHH:mm)
+  function toLocalInput(iso) {
+    const d = parseISO(iso);
+    if (!d) return '';
+    // Asia/Tokyo offset +09:00
+    const jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+    return jst.toISOString().slice(0, 16);
+  }
+
+  // datetime-local → ISO with +09:00
+  function fromLocalInput(val) {
+    if (!val) return '';
+    return val.length === 16 ? `${val}:00+09:00` : `${val}+09:00`;
+  }
+
+  function showAlert(msg, type = 'error') {
+    document.getElementById('alertBox').innerHTML = `
+      <div class="alert alert-${type}">
+        ${type === 'error' ? '⚠️' : 'ℹ️'} ${esc(msg)}
+      </div>`;
+  }
+
+  function clearAlert() {
+    document.getElementById('alertBox').innerHTML = '';
+  }
+
+  function clearResults() {
+    document.getElementById('resultsSection').style.display = 'none';
+    document.getElementById('eventsList').innerHTML = '';
+    parsedEvents = [];
+  }
+
+  // Enterキーでも解析開始
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.ctrlKey) parseText();
+  });
+
+  init();
+</script>
+</body>
+</html>
